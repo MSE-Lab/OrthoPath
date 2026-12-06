@@ -5,3 +5,10 @@ __pycache__/
 *.pyd
 *.bak
 *.pyc
+
+# macOS
+.DS_Store
+
+# IDE
+.idea/
+cmake-build-*/
