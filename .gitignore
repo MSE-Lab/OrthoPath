@@ -1,0 +1,7 @@
+build/
+__pycache__/
+*.o
+*.so
+*.pyd
+*.bak
+*.pyc
