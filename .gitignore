@@ -1,0 +1,10 @@
+/target
+.DS_Store
+*.bin
+/path_seqs
+/orthogroups.tsv
+/ortholog_paths.tsv
+/ortholog_pairs.tsv
+/species_distances.tsv
+/ogs.json
+/run_stats.json
