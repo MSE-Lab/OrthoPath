@@ -18,22 +18,98 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build:
+  build-linux:
     name: Build (${{ matrix.target }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-22.04
+            container: quay.io/pypa/manylinux_2_28_x86_64
             target: x86_64-unknown-linux-gnu
             features: "--features gpu"
-            archive: tar.gz
-            pgo: true
           - os: ubuntu-24.04-arm
+            container: quay.io/pypa/manylinux_2_28_aarch64
             target: aarch64-unknown-linux-gnu
             features: "--features gpu"
-            archive: tar.gz
-            pgo: true
+    runs-on: ${{ matrix.os }}
+    container:
+      image: ${{ matrix.container }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install native build dependencies (manylinux_2_28)
+        run: dnf install -y clang-devel cmake
+
+      - name: Install Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --default-toolchain stable --component llvm-tools --profile minimal
+          echo "${HOME}/.cargo/bin" >> "${GITHUB_PATH}"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-manylinux228-${{ matrix.target }}
+
+      - name: Build release binary with PGO (Linux)
+        shell: bash
+        run: |
+          set -euo pipefail
+          PGO_DIR="${RUNNER_TEMP}/pgo-data"
+          PGO_OUT="${RUNNER_TEMP}/pgo-out"
+          rm -rf "${PGO_DIR}" "${PGO_OUT}"
+          mkdir -p "${PGO_DIR}"
+
+          echo "==> [PGO 1/3] Instrumented release build"
+          RUSTFLAGS="-Cprofile-generate=${PGO_DIR}" \
+            cargo build --release --locked --target ${{ matrix.target }} ${{ matrix.features }}
+
+          echo "==> [PGO 2/3] Profiling on example/proteomes"
+          "target/${{ matrix.target }}/release/orthopath" \
+            -i example/proteomes -o "${PGO_OUT}" --quiet
+
+          HOST_TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
+          LLVM_PROFDATA="$(rustc --print sysroot)/lib/rustlib/${HOST_TRIPLE}/bin/llvm-profdata"
+          "${LLVM_PROFDATA}" merge -o "${PGO_DIR}/merged.profdata" "${PGO_DIR}"/*.profraw
+
+          echo "==> [PGO 3/3] Final optimized release build"
+          RUSTFLAGS="-Cprofile-use=${PGO_DIR}/merged.profdata" \
+            cargo build --release --locked --target ${{ matrix.target }} ${{ matrix.features }}
+
+          echo "==> Required GLIBC symbol versions:"
+          objdump -T "target/${{ matrix.target }}/release/orthopath" \
+            | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sort -uV | tail -n 10
+
+      - name: Package Linux archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          fi
+          STAGE="orthopath-${TAG}-${{ matrix.target }}"
+          mkdir -p "${STAGE}"
+          cp "target/${{ matrix.target }}/release/orthopath" "${STAGE}/"
+          cp README.md LICENSE "${STAGE}/"
+          tar -czf "${STAGE}.tar.gz" "${STAGE}"
+          sha256sum "${STAGE}.tar.gz" > "${STAGE}.tar.gz.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: |
+            orthopath-*.tar.gz
+            orthopath-*.tar.gz.sha256
+
+  build-macos-windows:
+    name: Build (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
           - os: macos-latest
             target: aarch64-apple-darwin
             features: "--features gpu"
@@ -53,10 +129,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install native build dependencies (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libclang-dev clang cmake
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -66,8 +138,8 @@ jobs:
         with:
           key: release-${{ matrix.target }}
 
-      - name: Build release binary with PGO (Unix)
-        if: matrix.pgo && runner.os != 'Windows'
+      - name: Build release binary with PGO (macOS)
+        if: matrix.pgo && runner.os == 'macOS'
         shell: bash
         run: |
           set -euo pipefail
@@ -76,9 +148,11 @@ jobs:
           rm -rf "${PGO_DIR}" "${PGO_OUT}"
           mkdir -p "${PGO_DIR}"
 
+          echo "==> [PGO 1/3] Instrumented release build"
           RUSTFLAGS="-Cprofile-generate=${PGO_DIR}" \
             cargo build --release --locked --target ${{ matrix.target }} ${{ matrix.features }}
 
+          echo "==> [PGO 2/3] Profiling on example/proteomes"
           "target/${{ matrix.target }}/release/orthopath" \
             -i example/proteomes -o "${PGO_OUT}" --quiet
 
@@ -86,6 +160,7 @@ jobs:
           LLVM_PROFDATA="$(rustc --print sysroot)/lib/rustlib/${HOST_TRIPLE}/bin/llvm-profdata"
           "${LLVM_PROFDATA}" merge -o "${PGO_DIR}/merged.profdata" "${PGO_DIR}"/*.profraw
 
+          echo "==> [PGO 3/3] Final optimized release build"
           RUSTFLAGS="-Cprofile-use=${PGO_DIR}/merged.profdata" \
             cargo build --release --locked --target ${{ matrix.target }} ${{ matrix.features }}
 
@@ -100,10 +175,12 @@ jobs:
           if (Test-Path $PgoOut) { Remove-Item -Recurse -Force $PgoOut }
           New-Item -ItemType Directory -Force -Path $PgoDir | Out-Null
 
+          Write-Host "==> [PGO 1/3] Instrumented release build"
           $env:RUSTFLAGS = "-Cprofile-generate=$PgoDir"
           cargo build --release --locked --target ${{ matrix.target }} ${{ matrix.features }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+          Write-Host "==> [PGO 2/3] Profiling on example/proteomes"
           & "target\${{ matrix.target }}\release\orthopath.exe" -i example\proteomes -o $PgoOut --quiet
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -114,6 +191,7 @@ jobs:
           & $LlvmProfdata merge -o (Join-Path $PgoDir "merged.profdata") @ProfrawFiles
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+          Write-Host "==> [PGO 3/3] Final optimized release build"
           $Merged = Join-Path $PgoDir "merged.profdata"
           $env:RUSTFLAGS = "-Cprofile-use=$Merged"
           cargo build --release --locked --target ${{ matrix.target }} ${{ matrix.features }}
@@ -123,10 +201,11 @@ jobs:
         if: ${{ !matrix.pgo }}
         run: cargo build --release --locked --target ${{ matrix.target }} ${{ matrix.features }}
 
-      - name: Package Unix archive
+      - name: Package macOS archive
         if: matrix.archive == 'tar.gz'
         shell: bash
         run: |
+          set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
           if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
             TAG="${{ github.event.inputs.tag }}"
@@ -165,7 +244,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: build
+    needs: [build-linux, build-macos-windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -194,8 +273,8 @@ jobs:
 
           | Platform | Architecture | Download | GPU backend with `--gpu` |
           |---|---|---|---|
-          | Linux | x86_64 (Intel / AMD) | `orthopath-{tag}-x86_64-unknown-linux-gnu.tar.gz` | CUDA (auto) or Vulkan |
-          | Linux | ARM64 (Graviton / Kunpeng / Grace) | `orthopath-{tag}-aarch64-unknown-linux-gnu.tar.gz` | CUDA (auto) or Vulkan |
+          | Linux (glibc 2.28+) | x86_64 (Intel / AMD) | `orthopath-{tag}-x86_64-unknown-linux-gnu.tar.gz` | CUDA (auto) or Vulkan |
+          | Linux (glibc 2.28+) | ARM64 (Graviton / Kunpeng / Grace) | `orthopath-{tag}-aarch64-unknown-linux-gnu.tar.gz` | CUDA (auto) or Vulkan |
           | macOS | Apple Silicon (M1 / M2 / M3 / M4) | `orthopath-{tag}-aarch64-apple-darwin.tar.gz` | Metal |
           | macOS | Intel | `orthopath-{tag}-x86_64-apple-darwin.tar.gz` | Metal |
           | Windows | x86_64 (64-bit) | `orthopath-{tag}-x86_64-pc-windows-msvc.zip` | DX12 / Vulkan |
