@@ -2,7 +2,7 @@
 name = "orthopath"
 version = "0.1.0"
 edition = "2024"
-description = "Tree-free, zero-MCL orthology path and orthogroup inference"
+description = "Fast, standalone orthology inference in Rust: 1:1 ortholog paths and root-level orthogroups from protein FASTA"
 license = "MIT"
 readme = "README.md"
 

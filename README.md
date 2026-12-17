@@ -1,71 +1,121 @@
 # OrthoPath
 
-Tree-free, zero-MCL orthology path and orthogroup inference written in Rust (Edition 2024).
+[![CI](https://github.com/larryivanhan/OrthoPath/actions/workflows/ci.yml/badge.svg)](https://github.com/larryivanhan/OrthoPath/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/larryivanhan/OrthoPath?label=release)](https://github.com/larryivanhan/OrthoPath/releases)
+[![Rust](https://img.shields.io/badge/rust-2024%20edition-orange?logo=rust)](https://www.rust-lang.org/)
+[![GPU](https://img.shields.io/badge/GPU-CUDA%20%7C%20wgpu-76b900)](#quick-start)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-## Overview
+Fast, standalone orthology inference in Rust. Given multi-species protein FASTA files, OrthoPath infers both species-disjoint 1:1 ortholog paths (`ortholog_paths.tsv`) and root-level orthogroups (`orthogroups.tsv`) in a single run.
 
-OrthoPath infers both 1-gene-per-species ortholog paths (`ortholog_paths.tsv`) and complete root-level orthogroups (`orthogroups.tsv`) directly from multi-species protein FASTA files, with **no external DIAMOND, no external MCL, no species tree input, and no gene-tree reconstruction**:
+![OrthoPath overview](docs/assets/overview.svg)
 
-1. **Built-in Graph Construction**: Murphy-12 reduced-alphabet spaced-seed indexing (`1110111`, weight 6, span 7, target-blocked streaming bitmap/rank CSR postings; optional `-k 5|6` exact 20-letter k-mers) paired with two-pass hybrid scan/striped SIMD Smith-Waterman alignment (`libparasail-sys`, 16-bit with 32-bit retry on saturation) and deduplicated adaptive intra-component rescue ($n \le 300$ full all-pairs, $n > 300$ bounded 2-hop).
-2. **Stage 1 — Anchor-Free Distances & Pre-Root 4-Point Witness**: Length and dual-coverage normalization, species-pair RBH median normalization, taxon-invariant self-alignment-anchored species distances $d(A, B)$, and discrete 4-point duplication witness reweighting with balanced single-copy outgroup protection, same-depth peer-outgroup override, and soft root-depth floor (preserving post-root duplicates such as vertebrate 2R WGD and yeast WGD while suppressing ancient pre-root cross-OG edges).
-3. **Stage 2 — `SeqGrow_MST` + Sparse Hungarian Sweep**: Prim MST species ordering from $d(A, B)$, exact zero-dummy-column sparse Dijkstra maximum-weight bipartite matching, followed by multi-species coordinate-ascent sweeps to convergence. Matching scales each cross-species Witness weight by the product of the two raw scores relative to each endpoint’s best hit in the opposite species. Same-species edges are excluded from matching. Species ordering and group merging retain the original Witness weights.
-4. **Stage 3 — Depth-Aware Tributary Reassembly**: Reattaches recent lineage duplicates and merges post-root tributary paths using frozen geometric-mean internal path cohesion and smooth duplication-depth scaling ($\rho = \min(\operatorname{span}(A), \operatorname{span}(B))/d_{\max}$), keeping path–orthogroup membership 100% consistent.
+Everything runs inside one compiled binary, with sequence indexing, SIMD Smith-Waterman alignment, species distance estimation, and orthology inference built in. On Linux and macOS, an optional `--gpu` flag offloads Smith-Waterman refinement to CUDA or wgpu while CPU threads process longer proteins in parallel.
 
-## Quick Start
+## Quick start
 
-A 12-species complete yeast proteome dataset spanning the fungal whole-genome duplication (64,710 proteins, 17.8 MB `.faa.gz`, sourced from YGOB v7) is included under [`example/proteomes`](example/README.md):
+Prebuilt binaries for Linux, macOS, and Windows are published on the Releases page. To build from source with Rust 1.85+ (Edition 2024):
 
 ```bash
 cargo build --release
+# Optional: enable hybrid CUDA / Metal / Vulkan GPU acceleration
+cargo build --release --features gpu
+```
+
+A 12-species Saccharomycetaceae yeast dataset (64,710 proteins across 6 pre-WGD and 6 post-WGD species, 17.8 MB) is included under [`example/proteomes`](example/README.md):
+
+```bash
 ./target/release/orthopath -i example/proteomes -o example_out -v
 ```
 
-See [`example/README.md`](example/README.md) for expected summary statistics and verified WGD ohnolog examples (`GPD1`/`GPD2`, `CDC19`/`PYK2`, `HXK1`/`HXK2`) you can inspect in the outputs.
+Typical output on an 8-core Apple M1 Pro with `--gpu` (~25 s, 200 MiB peak RSS; ~15 s on an NVIDIA L4):
 
-## Usage
+```text
+OrthoPath v0.1.0, default, 8 threads
+  Input    example/proteomes
+[1/4] Load proteomes: 12 species, 64,710 proteins (0.20s)
+[2/4] Build graph: 855,410 edges, 4,346 components (24.24s)
+[3/4] Solve paths: 6,415 paths, 5,333 orthogroups (0.13s)
+[4/4] Write outputs: 6 files (0.04s)
 
-Use `orthopath -h` for a quick start or `orthopath --help` for all options.
-Progress and summaries go to stderr. Use `-v` for candidate counts, output files
-and per-species statistics, or `-q` for errors only. Redirected logs omit animations
-and use plain text by default.
-
-```bash
-# Build release binary (add `--features gpu` for optional hybrid CUDA/wgpu acceleration)
-cargo build --release
-
-# Standard run on a directory of per-species FASTA files (.faa/.fa/.fasta/.pep, supports .gz/.bz2/.xz/.zst)
-orthopath -i proteomes/ -o results/
-
-# Multi-file glob input with 24 threads
-orthopath -i data/*.faa.gz -o results/ -t 24
-
-# Lower the Jaccard cutoff from 0.012 to 0.008
-orthopath -i proteomes/ -o sensitive/ --sensitive
-
-# Fast mode for very large datasets (weight-7 spaced seed 111010111, skip SW rescue)
-orthopath -i proteomes/ -o results/ --fast
-
-# Cluster directly from external DIAMOND/MMseqs2 BLAST6 TSV or cached edges.bin
-orthopath -i proteomes/ --edges diamond.tsv -o results/
-
-# Strict pairwise orthology mode (e.g., SwissTree / QfO benchmarks)
-orthopath -i all_proteins.faa --strict-pairwise -o results/
+  Orthogroups    5,333, 3,809 core, 2,878 single-copy
+  Assigned       94.9%, 61,439 / 64,710 proteins
 ```
 
-### Candidate sensitivity
+## How it works
 
-The default Murphy-12 spaced seed `1110111` uses a minimum Jaccard of `0.012`. With this seed, `--sensitive` lowers the cutoff to `0.008`. With exact `-k 5|6`, it lowers the cutoff from `0.01` to `0.0025`. The `--fast` mode uses the longer seed `111010111` at `0.015` and skips intra-component SW rescue.
+```mermaid
+flowchart LR
+    A["Protein FASTA\n.gz / .bz2 / .xz / .zst"] --> B["Similarity graph\nMurphy-12 + SIMD/GPU SW"]
+    B --> C["RBH scaling &\nspecies distances"]
+    C --> D["Duplication witness\n4-node + outgroup shield"]
+    D --> E["1:1 Ortholog paths\nMST + bipartite matching"]
+    E --> F["ortholog_paths.tsv\npath_seqs/P*.faa"]
+    E --> G["Depth-aware reassembly\n& singleton attachment"]
+    G --> H["orthogroups.tsv"]
+    E --> I["Duplication expansion\n& positive RBH"]
+    I --> J["ortholog_pairs.tsv"]
+```
 
-Use `--sensitive` with built-in SW refinement. It conflicts with `--fast`, `--no-refine`, and `--edges`. To reuse a sensitive run, save the edges with `--save-edges` and pass the resulting `edges.bin` to `--edges` alone with the same input order.
+1. Build a similarity graph from Murphy-12 spaced seeds (`1110111`) and two-pass SIMD (or hybrid GPU) Smith-Waterman alignment, then normalize edge weights by length, dual coverage, and species-pair RBH medians. Species distances $d(A, B)$ are estimated directly from those medians.
+2. Score duplication evidence on each edge using third-species four-node comparisons, shielded by single-copy outgroups and soft root-depth bounds so post-root duplications (such as whole-genome duplications) stay intact while ancient pre-root bridges are attenuated.
+3. Extract species-disjoint 1:1 ortholog paths by growing along a Prim MST over species distances, solving exact sparse maximum-weight bipartite matchings, and running coordinate-ascent sweeps to convergence.
+4. Reassemble root-level orthogroups by attaching unassigned singletons and merging tributary paths with a cohesion threshold that tightens as the evolutionary span of species overlap grows.
 
-## Outputs
+Full derivations and parameter details are in [docs/ALGORITHM_DESIGN.md](docs/ALGORITHM_DESIGN.md).
 
-By default, `orthopath` writes three clean files into `-o <DIR>`:
+## Presets and common options
+
+| Mode | Flag | Seed and cutoff | Rescue | Typical use |
+|---|---|---|---|---|
+| Default | (none) | Murphy-12 `1110111`, $J \ge 0.012$ | Adaptive | General proteomes |
+| Fast | `--fast` | Murphy-12 `111010111`, $J \ge 0.015$ | Off | Very large datasets |
+| Sensitive | `--sensitive` | Murphy-12 `1110111`, $J \ge 0.008$ | Adaptive | Distant homologs and QfO benchmarks |
+| Strict pairwise | `--strict-pairwise` | Inherits preset | Inherits preset | High-precision 1:1 pairwise orthology |
+
+Common commands:
+
+```bash
+# Directory of per-species FASTA files (.faa/.fa/.fasta/.pep, supports .gz/.bz2/.xz/.zst)
+orthopath -i proteomes/ -o results/ -t 16
+
+# Enable hybrid CPU + GPU alignment (requires --features gpu build)
+orthopath -i proteomes/ -o results/ --gpu
+
+# Save aligned edges once and reuse them when tuning downstream parameters
+orthopath -i proteomes/ -o run1/ --save-edges
+orthopath -i proteomes/ --edges run1/edges.bin -o run2/ --min-ratio 0.16
+
+# Import external DIAMOND or MMseqs2 BLAST6 tabular hits
+orthopath -i proteomes/ --edges diamond.tsv -o results/
+
+# Export per-path unaligned FASTA files for phylogenomics and pairwise orthologs
+orthopath -i proteomes/ -o results/ --write-fasta --emit-pairs
+```
+
+Run `orthopath -h` for the short option list or `orthopath --help` for all flags.
+
+## Output files
+
+By default, OrthoPath writes three tab-separated files to `-o <DIR>`:
 
 - `orthogroups.tsv`: OrthoFinder-compatible root-level orthogroups.
-- `ortholog_paths.tsv`: Species-disjoint ortholog paths with `Num_Seqs` occupancy count and parent `Orthogroup` link.
-- `species_distances.tsv`: Self-induced species distance matrix derived from RBH medians.
+- `ortholog_paths.tsv`: species-disjoint 1:1 paths with parent `Orthogroup` and `Num_Seqs` (species occupancy count).
+- `species_distances.tsv`: pairwise species distance matrix induced from RBH medians.
 
-With `--emit-pairs`, `ortholog_pairs.tsv` combines same-path pairs, positive reciprocal best hits (including ties), and co-orthologs. A copy *u* of path member *p* can pair with *v* on that path when the positive raw score *s(u,p)* is at least both *s(p,v)* and the best raw score from *u* to the species of *v*. The output weight is the Witness weight of the direct edge, or zero if it is missing. Pair output does not change group membership.
+In the yeast example, the WGD ohnolog pair `GPD1` (`YDL022W`) and `GPD2` (`YOL059W`) stays together in one root orthogroup while splitting cleanly into two 1:1 paths:
 
-Optional flags: `--write-fasta`, `--emit-pairs`, `--save-edges`, `--json`.
+`ortholog_paths.tsv` (subset of species columns):
+
+| Path | Orthogroup | Num_Seqs | Eremothecium_gossypii | Kluyveromyces_lactis | Saccharomyces_cerevisiae | Saccharomyces_uvarum |
+|---|---|---:|---|---|---|---|
+| `P0000427` | `OG0000124` | 12 | `ADR311C` | `KLLA0C04004g` | `YDL022W` | `Suva_4.226` |
+| `P0000428` | `OG0000124` | 6 | | | `YOL059W` | `Suva_15.106` |
+
+`orthogroups.tsv` places both `YDL022W` and `YOL059W` in the same `OG0000124` row, so path membership nests strictly inside orthogroup membership.
+
+Optional outputs are enabled with `--emit-pairs` (`ortholog_pairs.tsv`), `--write-fasta` (`path_seqs/P*.faa`), `--save-edges` (`edges.bin`), and `--json` (`ogs.json`, `run_stats.json`).
+
+## License
+
+MIT. See [LICENSE](LICENSE).

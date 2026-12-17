@@ -1,0 +1,179 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 360" width="960" height="360" role="img" aria-label="OrthoPath overview diagram">
+  <defs>
+    <style>
+      .bg { fill: #ffffff; stroke: #e2e8f0; stroke-width: 1.5; }
+      .card { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1.2; }
+      .card-accent { fill: #f0f9ff; stroke: #7dd3fc; stroke-width: 1.3; }
+      .card-green { fill: #f0fdf4; stroke: #86efac; stroke-width: 1.3; }
+      .title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 13px; font-weight: 700; fill: #0f172a; }
+      .sub { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 11px; fill: #475569; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 10.5px; fill: #1e293b; }
+      .badge { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 10px; font-weight: 700; fill: #0369a1; }
+      .badge-g { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 10px; font-weight: 700; fill: #15803d; }
+      .node-pre { fill: #0284c7; stroke: #ffffff; stroke-width: 1.5; }
+      .node-p1 { fill: #0ea5e9; stroke: #ffffff; stroke-width: 1.5; }
+      .node-p2 { fill: #10b981; stroke: #ffffff; stroke-width: 1.5; }
+      .node-old { fill: #94a3b8; stroke: #ffffff; stroke-width: 1.5; }
+      .edge-strong { stroke: #0284c7; stroke-width: 2; fill: none; }
+      .edge-p2 { stroke: #10b981; stroke-width: 2; fill: none; }
+      .edge-wgd { stroke: #64748b; stroke-width: 1.4; stroke-dasharray: 4 3; fill: none; }
+      .edge-cut { stroke: #ef4444; stroke-width: 1.4; stroke-dasharray: 2 3; opacity: 0.75; fill: none; }
+      .arrow { stroke: #64748b; stroke-width: 1.8; fill: none; marker-end: url(#arrowhead); }
+      .pill-bg { fill: #e0f2fe; }
+      .pill-g { fill: #dcfce7; }
+      .legend { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; font-size: 10.5px; fill: #475569; }
+    </style>
+    <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" fill="#64748b"/>
+    </marker>
+  </defs>
+
+  <!-- Outer frame -->
+  <rect class="bg" x="1" y="1" width="958" height="358" rx="12"/>
+
+  <!-- Header -->
+  <text class="title" x="28" y="32" style="font-size:15px;">How OrthoPath separates 1:1 ortholog paths and reassembles root orthogroups</text>
+  <text class="sub" x="28" y="50">Example: yeast GPD1 / GPD2 across pre-WGD species (single copy) and post-WGD species (retained duplicate)</text>
+
+  <!-- Stage 1 -->
+  <rect class="card" x="24" y="68" width="202" height="236" rx="10"/>
+  <rect class="pill-bg" x="38" y="80" width="54" height="18" rx="9"/>
+  <text class="badge" x="47" y="93">STAGE 1</text>
+  <text class="title" x="38" y="117">Similarity graph</text>
+  <text class="sub" x="38" y="133">Murphy-12 spaced seeds</text>
+  <text class="sub" x="38" y="148">SIMD / GPU Smith-Waterman</text>
+  <text class="sub" x="38" y="163">RBH scaling &amp; species dist.</text>
+
+  <!-- Mini graph inside Stage 1 -->
+  <line class="edge-strong" x1="56" y1="205" x2="112" y2="195"/>
+  <line class="edge-strong" x1="112" y1="195" x2="170" y2="195"/>
+  <line class="edge-wgd" x1="112" y1="195" x2="170" y2="235"/>
+  <line class="edge-wgd" x1="56" y1="205" x2="112" y2="235"/>
+  <line class="edge-p2" x1="112" y1="235" x2="170" y2="235"/>
+  <line class="edge-wgd" x1="112" y1="195" x2="112" y2="235"/>
+  <line class="edge-wgd" x1="170" y1="195" x2="170" y2="235"/>
+  <line class="edge-cut" x1="56" y1="205" x2="56" y2="274"/>
+  <line class="edge-cut" x1="112" y1="235" x2="170" y2="274"/>
+  <line class="edge-wgd" x1="56" y1="274" x2="170" y2="274"/>
+
+  <circle class="node-pre" cx="56" cy="205" r="7"/>
+  <circle class="node-p1" cx="112" cy="195" r="7"/>
+  <circle class="node-p1" cx="170" cy="195" r="7"/>
+  <circle class="node-p2" cx="112" cy="235" r="7"/>
+  <circle class="node-p2" cx="170" cy="235" r="7"/>
+  <circle class="node-old" cx="56" cy="274" r="6"/>
+  <circle class="node-old" cx="170" cy="274" r="6"/>
+
+  <text class="sub" x="42" y="294" style="font-size:10px;">pre-WGD</text>
+  <text class="sub" x="103" y="294" style="font-size:10px;">post-WGD</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line class="arrow" x1="226" y1="186" x2="254" y2="186"/>
+
+  <!-- Stage 2 -->
+  <rect class="card" x="258" y="68" width="202" height="236" rx="10"/>
+  <rect class="pill-bg" x="272" y="80" width="54" height="18" rx="9"/>
+  <text class="badge" x="281" y="93">STAGE 2</text>
+  <text class="title" x="272" y="117">Duplication witness</text>
+  <text class="sub" x="272" y="133">Third-species 4-node test</text>
+  <text class="sub" x="272" y="148">Single-copy outgroup shield</text>
+  <text class="sub" x="272" y="163">Suppresses ancient paralogs</text>
+
+  <!-- Mini graph inside Stage 2 -->
+  <line class="edge-strong" x1="290" y1="205" x2="346" y2="195"/>
+  <line class="edge-strong" x1="346" y1="195" x2="404" y2="195"/>
+  <line class="edge-wgd" x1="290" y1="205" x2="346" y2="235"/>
+  <line class="edge-p2" x1="346" y1="235" x2="404" y2="235"/>
+  <line class="edge-wgd" x1="346" y1="195" x2="346" y2="235"/>
+  <line class="edge-wgd" x1="404" y1="195" x2="404" y2="235"/>
+  <!-- Cut ancient paralog edges -->
+  <line class="edge-cut" x1="290" y1="205" x2="290" y2="274"/>
+  <text x="284" y="246" style="font-family:sans-serif;font-size:12px;font-weight:700;fill:#dc2626;">&#215;</text>
+  <line class="edge-wgd" x1="290" y1="274" x2="404" y2="274"/>
+
+  <circle class="node-pre" cx="290" cy="205" r="7"/>
+  <circle class="node-p1" cx="346" cy="195" r="7"/>
+  <circle class="node-p1" cx="404" cy="195" r="7"/>
+  <circle class="node-p2" cx="346" cy="235" r="7"/>
+  <circle class="node-p2" cx="404" cy="235" r="7"/>
+  <circle class="node-old" cx="290" cy="274" r="6"/>
+  <circle class="node-old" cx="404" cy="274" r="6"/>
+
+  <text class="sub" x="272" y="294" style="font-size:10px;fill:#dc2626;">ancient bridge cut; WGD kept</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <line class="arrow" x1="460" y1="186" x2="488" y2="186"/>
+
+  <!-- Stage 3 -->
+  <rect class="card-accent" x="492" y="68" width="206" height="236" rx="10"/>
+  <rect class="pill-bg" x="506" y="80" width="54" height="18" rx="9"/>
+  <text class="badge" x="515" y="93">STAGE 3</text>
+  <text class="title" x="506" y="117">1:1 ortholog paths</text>
+  <text class="sub" x="506" y="133">Species-disjoint matching</text>
+  <text class="sub" x="506" y="148">At most 1 gene per species</text>
+  <text class="mono" x="506" y="164" style="fill:#0369a1;">-&gt; ortholog_paths.tsv</text>
+
+  <!-- Path 1 box -->
+  <rect x="506" y="180" width="178" height="32" rx="6" fill="#e0f2fe" stroke="#38bdf8" stroke-width="1"/>
+  <line class="edge-strong" x1="526" y1="196" x2="582" y2="196"/>
+  <line class="edge-strong" x1="582" y1="196" x2="636" y2="196"/>
+  <circle class="node-pre" cx="526" cy="196" r="6"/>
+  <circle class="node-p1" cx="582" cy="196" r="6"/>
+  <circle class="node-p1" cx="636" cy="196" r="6"/>
+  <text class="mono" x="650" y="200" style="font-size:10px;fill:#0369a1;">GPD1</text>
+
+  <!-- Path 2 box -->
+  <rect x="558" y="220" width="126" height="32" rx="6" fill="#dcfce7" stroke="#4ade80" stroke-width="1"/>
+  <line class="edge-p2" x1="582" y1="236" x2="636" y2="236"/>
+  <circle class="node-p2" cx="582" cy="236" r="6"/>
+  <circle class="node-p2" cx="636" cy="236" r="6"/>
+  <text class="mono" x="650" y="240" style="font-size:10px;fill:#15803d;">GPD2</text>
+
+  <!-- Ancient paralog path box -->
+  <rect x="506" y="260" width="178" height="28" rx="6" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+  <line class="edge-wgd" x1="526" y1="274" x2="636" y2="274"/>
+  <circle class="node-old" cx="526" cy="274" r="5.5"/>
+  <circle class="node-old" cx="636" cy="274" r="5.5"/>
+  <text class="sub" x="647" y="278" style="font-size:9.5px;">other</text>
+
+  <!-- Arrow 3 -> 4 -->
+  <line class="arrow" x1="698" y1="186" x2="726" y2="186"/>
+
+  <!-- Stage 4 -->
+  <rect class="card-green" x="730" y="68" width="206" height="236" rx="10"/>
+  <rect class="pill-g" x="744" y="80" width="54" height="18" rx="9"/>
+  <text class="badge-g" x="753" y="93">STAGE 4</text>
+  <text class="title" x="744" y="117">Root orthogroups</text>
+  <text class="sub" x="744" y="133">Depth-aware path merging</text>
+  <text class="sub" x="744" y="148">Nested over ortholog paths</text>
+  <text class="mono" x="744" y="164" style="fill:#15803d;">-&gt; orthogroups.tsv</text>
+
+  <!-- Merged OG 1 -->
+  <rect x="744" y="180" width="178" height="72" rx="8" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+  <text class="mono" x="754" y="195" style="font-size:10px;font-weight:700;fill:#15803d;">OG1 (GPD1 + GPD2)</text>
+  <line class="edge-strong" x1="764" y1="212" x2="820" y2="212"/>
+  <line class="edge-strong" x1="820" y1="212" x2="876" y2="212"/>
+  <line class="edge-p2" x1="820" y1="238" x2="876" y2="238"/>
+  <line class="edge-wgd" x1="820" y1="212" x2="820" y2="238"/>
+  <line class="edge-wgd" x1="876" y1="212" x2="876" y2="238"/>
+  <circle class="node-pre" cx="764" cy="212" r="5.5"/>
+  <circle class="node-p1" cx="820" cy="212" r="5.5"/>
+  <circle class="node-p1" cx="876" cy="212" r="5.5"/>
+  <circle class="node-p2" cx="820" cy="238" r="5.5"/>
+  <circle class="node-p2" cx="876" cy="238" r="5.5"/>
+
+  <!-- Separate OG 2 -->
+  <rect x="744" y="260" width="178" height="28" rx="8" fill="#ffffff" stroke="#94a3b8" stroke-width="1.2"/>
+  <text class="mono" x="754" y="278" style="font-size:10px;fill:#64748b;">OG2 (ancient paralog)</text>
+
+  <!-- Bottom legend -->
+  <circle class="node-pre" cx="34" cy="332" r="5"/>
+  <text class="legend" x="45" y="336">Pre-WGD copy</text>
+  <circle class="node-p1" cx="146" cy="332" r="5"/>
+  <text class="legend" x="157" y="336">Post-WGD copy A (GPD1)</text>
+  <circle class="node-p2" cx="308" cy="332" r="5"/>
+  <text class="legend" x="319" y="336">Post-WGD copy B (GPD2)</text>
+  <circle class="node-old" cx="472" cy="332" r="5"/>
+  <text class="legend" x="483" y="336">Pre-root paralog family</text>
+  <text class="legend" x="650" y="336" style="fill:#64748b;">All inferred directly from protein FASTA</text>
+</svg>
