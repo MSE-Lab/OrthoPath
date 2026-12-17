@@ -70,7 +70,7 @@ pub(crate) struct SwHit {
 
 pub(crate) enum GpuSwContext {
     #[cfg(target_os = "linux")]
-    Cuda(crate::graph::cuda_sw::CudaSwContext),
+    Cuda(Box<crate::graph::cuda_sw::CudaSwContext>),
     Wgpu(Box<WgpuSwContext>),
 }
 
@@ -83,7 +83,7 @@ impl GpuSwContext {
     pub(crate) fn try_new(proteomes: &ProteomeSet) -> Option<Self> {
         #[cfg(target_os = "linux")]
         if let Some(cuda) = crate::graph::cuda_sw::CudaSwContext::try_new(proteomes) {
-            return Some(Self::Cuda(cuda));
+            return Some(Self::Cuda(Box::new(cuda)));
         }
         WgpuSwContext::try_new(proteomes).map(|w| Self::Wgpu(Box::new(w)))
     }
@@ -498,9 +498,7 @@ pub(crate) fn pack_proteomes(
     while !bytes.len().is_multiple_of(4) {
         bytes.push(0);
     }
-    let words: Vec<u32> = bytes
-        .chunks_exact(4)
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect();
+    let (chunks, _) = bytes.as_chunks::<4>();
+    let words: Vec<u32> = chunks.iter().map(|&c| u32::from_le_bytes(c)).collect();
     Some((offsets, words))
 }
