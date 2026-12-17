@@ -5,6 +5,9 @@ use clap::Parser;
 use orthopath::cli::Cli;
 use orthopath::run_pipeline;
 
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
 

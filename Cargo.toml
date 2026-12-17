@@ -22,6 +22,7 @@ indicatif = "0.17"
 libparasail-sys = "0.2"
 memchr = "2"
 memmap2 = "0.9"
+mimalloc = { version = "0.1", default-features = false }
 needletail = "0.7"
 pollster = { version = "0.4", optional = true }
 rayon = "1.10"
@@ -45,3 +46,4 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 opt-level = 3
+strip = "symbols"
