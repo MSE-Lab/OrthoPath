@@ -24,8 +24,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
+            features: "--features gpu"
+            archive: tar.gz
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
             features: "--features gpu"
             archive: tar.gz
           - os: macos-latest
@@ -38,7 +42,7 @@ jobs:
             archive: tar.gz
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            features: ""
+            features: "--features gpu"
             archive: zip
     runs-on: ${{ matrix.os }}
     steps:
@@ -109,16 +113,42 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Combine checksums
+      - name: Combine checksums and prepare release notes
+        shell: bash
         run: |
           cd dist
           cat *.sha256 | sort -k2 > SHA256SUMS.txt
           rm -f *.sha256
 
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          fi
+
+          python3 - "${TAG}" > ../release_body.md <<'PY'
+          import sys
+          tag = sys.argv[1]
+          print(f"""## Which file should I download?
+
+          Every prebuilt archive below includes optional GPU acceleration (`--gpu`) and runs on CPU by default with no extra setup.
+
+          | Platform | Architecture | Download | GPU backend with `--gpu` |
+          |---|---|---|---|
+          | Linux | x86_64 (Intel / AMD) | `orthopath-{tag}-x86_64-unknown-linux-gnu.tar.gz` | CUDA (auto) or Vulkan |
+          | Linux | ARM64 (Graviton / Kunpeng / Grace) | `orthopath-{tag}-aarch64-unknown-linux-gnu.tar.gz` | CUDA (auto) or Vulkan |
+          | macOS | Apple Silicon (M1 / M2 / M3 / M4) | `orthopath-{tag}-aarch64-apple-darwin.tar.gz` | Metal |
+          | macOS | Intel | `orthopath-{tag}-x86_64-apple-darwin.tar.gz` | Metal |
+          | Windows | x86_64 (64-bit) | `orthopath-{tag}-x86_64-pc-windows-msvc.zip` | DX12 / Vulkan |
+
+          Verify downloads with `sha256sum -c SHA256SUMS.txt` (or `shasum -a 256 -c SHA256SUMS.txt` on macOS).
+          """.replace("\n          ", "\n"))
+          PY
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+          body_path: release_body.md
           generate_release_notes: true
           files: |
             dist/orthopath-*.tar.gz
