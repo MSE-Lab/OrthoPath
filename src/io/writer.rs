@@ -137,8 +137,8 @@ fn write_species_distances_tsv(
 
     write_header(&mut w, "Species", proteomes)?;
 
-    for i in 0..n_sp {
-        write!(w, "{}", proteomes.species_names[i])?;
+    for (i, sp_name) in proteomes.species_names.iter().enumerate() {
+        write!(w, "{sp_name}")?;
         for j in 0..n_sp {
             let d = result.species_distances.get(i as u16, j as u16);
             write!(w, "\t{d:.4}")?;
