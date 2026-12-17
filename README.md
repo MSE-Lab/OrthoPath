@@ -1,7 +1,7 @@
 # OrthoPath
 
-[![CI](https://github.com/larryivanhan/OrthoPath/actions/workflows/ci.yml/badge.svg)](https://github.com/larryivanhan/OrthoPath/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/larryivanhan/OrthoPath?label=release)](https://github.com/larryivanhan/OrthoPath/releases)
+[![CI](https://github.com/larryivan/OrthoPath/actions/workflows/ci.yml/badge.svg)](https://github.com/larryivan/OrthoPath/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/larryivan/OrthoPath?label=release)](https://github.com/larryivan/OrthoPath/releases)
 [![Rust](https://img.shields.io/badge/rust-2024%20edition-orange?logo=rust)](https://www.rust-lang.org/)
 [![GPU](https://img.shields.io/badge/GPU-CUDA%20%7C%20wgpu-76b900)](#quick-start)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
