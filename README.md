@@ -14,18 +14,38 @@ Everything runs inside one compiled binary, with sequence indexing, SIMD Smith-W
 
 ## Quick start
 
-Prebuilt binaries for Linux, macOS, and Windows are published on the Releases page. To build from source with Rust 1.85+ (Edition 2024):
+### Install
+
+Linux and macOS (auto-detects architecture and installs the latest prebuilt binary with optional `--gpu` support to `~/.local/bin`):
 
 ```bash
-cargo build --release
-# Optional: enable hybrid CUDA / Metal / Vulkan GPU acceleration
-cargo build --release --features gpu
+curl -fsSL https://raw.githubusercontent.com/larryivan/OrthoPath/main/install.sh | sh
 ```
+
+Windows, or manual download for any platform: grab the matching archive from [GitHub Releases](https://github.com/larryivan/OrthoPath/releases/latest).
+
+With Cargo (Rust 1.85+, requires `cmake` and `libclang-dev` on Linux):
+
+```bash
+cargo install --git https://github.com/larryivan/OrthoPath --locked
+# Add --features gpu for CUDA / Metal / Vulkan acceleration
+cargo install --git https://github.com/larryivan/OrthoPath --locked --features gpu
+```
+
+From a local clone:
+
+```bash
+git clone https://github.com/larryivan/OrthoPath.git
+cd OrthoPath
+cargo build --release
+```
+
+### Run the included example
 
 A 12-species Saccharomycetaceae yeast dataset (64,710 proteins across 6 pre-WGD and 6 post-WGD species, 17.8 MB) is included under [`example/proteomes`](example/README.md):
 
 ```bash
-./target/release/orthopath -i example/proteomes -o example_out -v
+orthopath -i example/proteomes -o example_out -v
 ```
 
 Typical output on an 8-core Apple M1 Pro with `--gpu` (~25 s, 200 MiB peak RSS; ~15 s on an NVIDIA L4):
