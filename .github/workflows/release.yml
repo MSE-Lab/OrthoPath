@@ -110,7 +110,7 @@ jobs:
           $HostTriple = (rustc -vV | Select-String '^host: ').ToString().Split(' ')[1].Trim()
           $Sysroot = (rustc --print sysroot).Trim()
           $LlvmProfdata = Join-Path $Sysroot "lib\rustlib\$HostTriple\bin\llvm-profdata.exe"
-          $ProfrawFiles = Get-ChildItem -Path $PgoDir -Filter "*.profraw" | ForEach-Object { $_.FullName }
+          $ProfrawFiles = @(Get-ChildItem -Path $PgoDir -Filter "*.profraw" | ForEach-Object { $_.FullName })
           & $LlvmProfdata merge -o (Join-Path $PgoDir "merged.profdata") @ProfrawFiles
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
