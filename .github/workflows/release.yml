@@ -28,22 +28,27 @@ jobs:
             target: x86_64-unknown-linux-gnu
             features: "--features gpu"
             archive: tar.gz
+            pgo: true
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
             features: "--features gpu"
             archive: tar.gz
+            pgo: true
           - os: macos-latest
             target: aarch64-apple-darwin
             features: "--features gpu"
             archive: tar.gz
+            pgo: true
           - os: macos-latest
             target: x86_64-apple-darwin
             features: "--features gpu"
             archive: tar.gz
+            pgo: false
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             features: "--features gpu"
             archive: zip
+            pgo: true
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -55,12 +60,67 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
+          components: llvm-tools
 
       - uses: Swatinem/rust-cache@v2
         with:
           key: release-${{ matrix.target }}
 
+      - name: Build release binary with PGO (Unix)
+        if: matrix.pgo && runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          PGO_DIR="${RUNNER_TEMP}/pgo-data"
+          PGO_OUT="${RUNNER_TEMP}/pgo-out"
+          rm -rf "${PGO_DIR}" "${PGO_OUT}"
+          mkdir -p "${PGO_DIR}"
+
+          RUSTFLAGS="-Cprofile-generate=${PGO_DIR}" \
+            cargo build --release --locked --target ${{ matrix.target }} ${{ matrix.features }}
+
+          "target/${{ matrix.target }}/release/orthopath" \
+            -i example/proteomes -o "${PGO_OUT}" --quiet
+
+          HOST_TRIPLE="$(rustc -vV | sed -n 's/^host: //p')"
+          LLVM_PROFDATA="$(rustc --print sysroot)/lib/rustlib/${HOST_TRIPLE}/bin/llvm-profdata"
+          "${LLVM_PROFDATA}" merge -o "${PGO_DIR}/merged.profdata" "${PGO_DIR}"/*.profraw
+
+          RUSTFLAGS="-Cprofile-use=${PGO_DIR}/merged.profdata" \
+            cargo build --release --locked --target ${{ matrix.target }} ${{ matrix.features }}
+
+      - name: Build release binary with PGO (Windows)
+        if: matrix.pgo && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PgoDir = Join-Path $env:RUNNER_TEMP "pgo-data"
+          $PgoOut = Join-Path $env:RUNNER_TEMP "pgo-out"
+          if (Test-Path $PgoDir) { Remove-Item -Recurse -Force $PgoDir }
+          if (Test-Path $PgoOut) { Remove-Item -Recurse -Force $PgoOut }
+          New-Item -ItemType Directory -Force -Path $PgoDir | Out-Null
+
+          $env:RUSTFLAGS = "-Cprofile-generate=$PgoDir"
+          cargo build --release --locked --target ${{ matrix.target }} ${{ matrix.features }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          & "target\${{ matrix.target }}\release\orthopath.exe" -i example\proteomes -o $PgoOut --quiet
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $HostTriple = (rustc -vV | Select-String '^host: ').ToString().Split(' ')[1].Trim()
+          $Sysroot = (rustc --print sysroot).Trim()
+          $LlvmProfdata = Join-Path $Sysroot "lib\rustlib\$HostTriple\bin\llvm-profdata.exe"
+          $ProfrawFiles = Get-ChildItem -Path $PgoDir -Filter "*.profraw" | ForEach-Object { $_.FullName }
+          & $LlvmProfdata merge -o (Join-Path $PgoDir "merged.profdata") @ProfrawFiles
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $Merged = Join-Path $PgoDir "merged.profdata"
+          $env:RUSTFLAGS = "-Cprofile-use=$Merged"
+          cargo build --release --locked --target ${{ matrix.target }} ${{ matrix.features }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Build release binary
+        if: ${{ !matrix.pgo }}
         run: cargo build --release --locked --target ${{ matrix.target }} ${{ matrix.features }}
 
       - name: Package Unix archive
