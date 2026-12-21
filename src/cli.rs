@@ -30,6 +30,16 @@ Examples:
   orthopath -i proteomes/ -o results/ --save-edges --write-fasta
   orthopath -i proteomes/ --edges results/edges.bin -o rerun/";
 
+fn parse_min_jaccard(s: &str) -> Result<f32, String> {
+    let val: f32 = s
+        .parse()
+        .map_err(|_| format!("invalid Jaccard threshold '{s}': expected a float in (0, 1]"))?;
+    if !val.is_finite() || val <= 0.0 || val > 1.0 {
+        return Err(format!("Jaccard threshold must be in (0, 1], got {val}"));
+    }
+    Ok(val)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum ColorChoice {
     /// Enable color on interactive terminals (respects NO_COLOR).
@@ -110,6 +120,17 @@ pub struct Cli {
     #[arg(hide_short_help = true, help_heading = "Advanced")]
     pub kmer: Option<u8>,
 
+    /// Custom seed Jaccard candidate cutoff in (0, 1] (overrides preset default)
+    #[arg(
+        long,
+        value_parser = parse_min_jaccard,
+        value_name = "FLOAT",
+        conflicts_with_all = ["edges", "sensitive"],
+        hide_short_help = true,
+        help_heading = "Advanced"
+    )]
+    pub min_jaccard: Option<f32>,
+
     /// Disable built-in Smith-Waterman refinement and use pure k-mer Jaccard weights
     #[arg(long, hide_short_help = true, help_heading = "Advanced")]
     pub no_refine: bool,
@@ -170,6 +191,9 @@ impl Cli {
     }
 
     pub fn effective_min_jaccard(&self) -> f32 {
+        if let Some(j) = self.min_jaccard {
+            return j;
+        }
         match (self.effective_seed_mode(), self.sensitive) {
             (SeedMode::Exact { .. }, true) => 0.0025,
             (SeedMode::Exact { .. }, false) => 0.01,

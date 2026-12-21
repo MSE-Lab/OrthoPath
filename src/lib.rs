@@ -225,8 +225,9 @@ fn similarity_edges(
     };
     let note = cli.verbose.then(|| {
         format!(
-            "{} candidate pairs: {count} -> {method}",
-            seeds.mode.label()
+            "{} candidate pairs: {count} (J >= {}) -> {method}",
+            seeds.mode.label(),
+            seeds.min_jaccard,
         )
     });
     Ok((EdgeStorage::Owned(edges), note))

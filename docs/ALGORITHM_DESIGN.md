@@ -399,6 +399,7 @@ $$\text{score}(v, P) = \left(\max_{u \in P} \tilde{w}_{vu}\right) \cdot \sqrt{\f
 | `--lambda` ($\lambda$) | `3.0` | `cli.rs:146` | 有效见证支系指数衰减率 |
 | `--tau` ($\tau$) | `0.25` | `cli.rs:151` | Stage 2 路径边净收益阈值 |
 | `--min-ratio` ($\theta_0$) | `0.14` | `cli.rs:156` | Stage 3 零重叠基准相对内聚阈值 |
+| `--min-jaccard` | 依模式（默认 `0.012`） | `cli.rs` | 自定义种子 Jaccard 候选阈值（区间 `(0, 1]`，覆盖预设默认值；与 `--edges` / `--sensitive` 互斥） |
 | `--rescue-max` | `300` | `cli.rs:131` | 全对挽救最大分量大小 |
 | `max_postings` | `2000` | `kmer.rs:45` | 倒排索引全局高频种子裁剪上限 |
 | `MAX_BLOCK_POSTINGS` | `25,000,000` | `kmer.rs:10` | 单块倒排表上限（~100 MiB） |

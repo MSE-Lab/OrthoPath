@@ -258,6 +258,81 @@ fn sensitive_relaxes_only_the_candidate_cutoff() {
 }
 
 #[test]
+fn custom_min_jaccard_overrides_preset_and_validates_bounds() {
+    use clap::Parser;
+    use orthopath::cli::Cli;
+
+    for (flags, expected) in [
+        (&["--min-jaccard", "0.005"][..], 0.005),
+        (&["--fast", "--min-jaccard", "0.02"][..], 0.02),
+        (&["-k", "5", "--min-jaccard", "0.003"][..], 0.003),
+        (&["--no-refine", "--min-jaccard", "0.05"][..], 0.05),
+        (&["--min-jaccard", "1.0"][..], 1.0),
+    ] {
+        let cli = Cli::try_parse_from(
+            ["orthopath", "-i", "input", "-o", "out"]
+                .into_iter()
+                .chain(flags.iter().copied()),
+        )
+        .unwrap();
+        assert_eq!(cli.effective_min_jaccard(), expected);
+    }
+
+    for bad in [
+        &["--min-jaccard", "0"][..],
+        &["--min-jaccard", "-0.01"][..],
+        &["--min-jaccard", "1.01"][..],
+        &["--min-jaccard", "NaN"][..],
+        &["--min-jaccard", "inf"][..],
+        &["--min-jaccard", "0.01", "--sensitive"][..],
+        &["--min-jaccard", "0.01", "--edges", "unused"][..],
+    ] {
+        assert!(
+            Cli::try_parse_from(
+                ["orthopath", "-i", "input", "-o", "out"]
+                    .into_iter()
+                    .chain(bad.iter().copied()),
+            )
+            .is_err(),
+            "expected parse failure for {bad:?}"
+        );
+    }
+
+    let dir = tempdir().unwrap();
+    let fa = dir.path().join("merged.faa");
+    let a = "MKTAYIAKQRQISFVKSHFSRQLEERLGLIEVQAPILSRVGDGTQDNLSGAEKAVQVKVKALPDAQFEVVHSLAKWKRQTLGQHDFSAGEGLYTHMKALRPDEDRLSPLHSVYVDQWDWEMSGRGKGGKGLGKGGAKRHRKVLRDNIQGITKPAIRRLARR";
+    let b: String = a
+        .chars()
+        .enumerate()
+        .map(|(i, x)| {
+            if i % 5 == 0 && i != 0 {
+                if x == 'A' { 'V' } else { 'A' }
+            } else {
+                x
+            }
+        })
+        .collect();
+    fs::write(&fa, format!(">A|a\n{a}\n>B|b\n{b}\n")).unwrap();
+
+    for (cutoff, expected) in [("0.0025", 1), ("0.02", 0)] {
+        let output = Command::new(env!("CARGO_BIN_EXE_orthopath"))
+            .arg("-i")
+            .arg(&fa)
+            .arg("-o")
+            .arg(dir.path().join(format!("out_{cutoff}")))
+            .args(["-v", "-t", "1", "-k", "5", "--min-jaccard", cutoff])
+            .output()
+            .unwrap();
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{log}");
+        assert!(
+            log.contains(&format!("k=5 candidate pairs: {expected} (J >= {cutoff})")),
+            "{log}"
+        );
+    }
+}
+
+#[test]
 fn cli_color_quiet_verbose_and_nucleotide_warning() {
     let dir = tempdir().unwrap();
     let in_dir = dir.path().join("dna_in");

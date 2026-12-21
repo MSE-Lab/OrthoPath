@@ -106,6 +106,9 @@ orthopath -i proteomes/ -o results/ --gpu
 orthopath -i proteomes/ -o run1/ --save-edges
 orthopath -i proteomes/ --edges run1/edges.bin -o run2/ --min-ratio 0.16
 
+# Custom seed Jaccard candidate threshold (overrides preset cutoff, e.g. 0.006 for distant prokaryotes)
+orthopath -i proteomes/ -o results/ --min-jaccard 0.006
+
 # Import external DIAMOND or MMseqs2 BLAST6 tabular hits
 orthopath -i proteomes/ --edges diamond.tsv -o results/
 
