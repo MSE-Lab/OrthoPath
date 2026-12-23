@@ -155,8 +155,8 @@ flowchart LR
 
 ### 3.2 两遍无回溯 SIMD Smith-Waterman 精比对（`src/graph/align.rs`）
 
-- **打分体系**：使用 `libparasail-sys` 内置 NCBI **BLOSUM62**，仿射空位罚分 `gap_open = 11`、`gap_extend = 1`（Parasail 约定长度为 $L$ 的空位罚分为 $11 + (L - 1) \times 1$，与 NCBI BLAST 11/1 一致）。
-- **Karlin-Altschul 配对内禀 E-value**（`align.rs:17-21, 159-175`）：取标准常数 $\lambda_{\text{KA}} = 0.267$、$\ln K = -3.1941833$（$\approx \ln 0.041$），bitscore 为：
+- **打分体系**：使用 `libparasail-sys` 内置 NCBI **BLOSUM62**，仿射空位罚分与 **NCBI BLASTP 默认 `11/1`**（存在罚分 11、延伸罚分 1，长度为 $L$ 的空位总扣分 $11 + L$）严格等价——在 Parasail 及 GPU 核函数 $o + (L - 1)e$ 的约定下传入 `gap_open = 12`、`gap_extend = 1`（单空位扣 12 分）。
+- **Karlin-Altschul 配对内禀 E-value**（`align.rs:17-21, 159-175`）：取 NCBI `blast_stat.c` 对应 BLOSUM62 `11/1` 的精确统计常数 $\lambda_{\text{KA}} = 0.267$、$\ln K = \ln 0.041 \approx -3.1941833$，bitscore 为：
   $$B_{uv} = \frac{\lambda_{\text{KA}} \cdot S_{\text{SW}} - \ln K}{\ln 2}$$
   过滤条件使用**仅依赖两条序列自身长度**的搜索空间 $L_u L_v$（而非全库总大小 $MN$），确保 E-value 严格具备**数据库规模与物种采样不变性**：
   $$L_u L_v \cdot 2^{-B_{uv}} \le E_{\max} = 10^{-8} \iff B_{uv} \ge \log_2\!\left(\frac{L_u L_v}{10^{-8}}\right)$$
@@ -403,7 +403,7 @@ $$\text{score}(v, P) = \left(\max_{u \in P} \tilde{w}_{vu}\right) \cdot \sqrt{\f
 | `--rescue-max` | `300` | `cli.rs:131` | 全对挽救最大分量大小 |
 | `max_postings` | `2000` | `kmer.rs:45` | 倒排索引全局高频种子裁剪上限 |
 | `MAX_BLOCK_POSTINGS` | `25,000,000` | `kmer.rs:10` | 单块倒排表上限（~100 MiB） |
-| `gap_open` / `gap_extend` | `11` / `1` | `align.rs:146-147` | BLOSUM62 仿射空位罚分 |
+| `gap_open` / `gap_extend` | `12` / `1` | `align.rs:146-148` | BLOSUM62 仿射空位罚分（Parasail/GPU 约定 `12 + (L-1)*1`，严格等价 NCBI BLAST 默认 `11/1`） |
 | `max_pair_evalue` | `1e-8` | `align.rs:148`, `normalize.rs:54` | 配对内禀 Karlin-Altschul E-value 阈值 |
 | `min_max_cov` | `0.35` | `align.rs:149`, `normalize.rs:55` | 双端较大覆盖度下限 |
 | `two_hop_top_k` | `40` | `align.rs:151` | 巨型分量二跳挽救每节点邻居上限 |

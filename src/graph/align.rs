@@ -13,9 +13,11 @@ use rayon::prelude::*;
 use crate::graph::kmer::CandidateCsr;
 use crate::types::{AlignedEdge, CandidatePair, ProteinId, ProteomeSet, UnionFind};
 
-/// Standard NCBI BLOSUM62 Karlin-Altschul constants for gap open=11, extend=1.
+/// Standard NCBI BLOSUM62 Karlin-Altschul constants for BLAST default gap 11/1 (`blast_stat.c`).
+/// Parasail (and the GPU kernels) charge `open + (g - 1) * extend`, so `gap_open=12, gap_extend=1`
+/// charges 12 for a length-1 gap, strictly matching NCBI BLAST's `11/1` (`11 + g * 1`) scheme.
 pub(crate) const BLOSUM62_LAMBDA_F64: f64 = 0.267;
-pub(crate) const BLOSUM62_LN_K_F64: f64 = -3.194_183_3; // ln(0.041)
+pub(crate) const BLOSUM62_LN_K_F64: f64 = -3.194_183_268_398_277; // ln(0.041)
 const BLOSUM62_LAMBDA: f32 = BLOSUM62_LAMBDA_F64 as f32;
 const BLOSUM62_LN_K: f32 = BLOSUM62_LN_K_F64 as f32;
 const LN_2: f32 = std::f32::consts::LN_2;
@@ -143,7 +145,8 @@ pub struct AlignParams {
 impl Default for AlignParams {
     fn default() -> Self {
         Self {
-            gap_open: 11,
+            // Parasail/GPU charge `open + (g - 1) * extend`; 12/1 equals NCBI BLAST default 11/1.
+            gap_open: 12,
             gap_extend: 1,
             max_pair_evalue: 1e-8,
             min_max_cov: 0.35,
@@ -1036,6 +1039,24 @@ mod tests {
         assert!(!passes_pairwise_evalue(38.0, 60, 60, 1e-8));
         assert!(!passes_pairwise_evalue(45.0, 3000, 3000, 1e-8));
         assert!(passes_pairwise_evalue(50.0, 3000, 3000, 1e-8));
+    }
+
+    #[test]
+    fn parasail_gap_convention_matches_blast_11_1_and_ka_constants() {
+        // Two identical 20-residue tryptophan runs except a single internal deletion of 1 residue.
+        // BLOSUM62(W, W) = 11: 20 matches = 220; with a single gap of length 1, Parasail
+        // charges `gap_open` (12), giving 20 * 11 - 12 = 208 (matching NCBI BLAST 11/1: 11 + 1*1).
+        let q = b"WWWWWWWWWWWWWWWWWWWW";
+        let r = b"WWWWWWWWWWAWWWWWWWWWW";
+        let matrix = StaticMatrix::blosum62();
+        let prof = RawProfile::create(q, matrix).expect("profile");
+        let (score, _, _) = prof
+            .align(r, &AlignParams::default(), SwKernel::Scan)
+            .expect("alignment");
+        assert_eq!(score, 20 * 11 - 12);
+
+        let expected_bits = (0.267_f64 * 208.0 - 0.041_f64.ln()) / std::f64::consts::LN_2;
+        assert!((sw_score_to_bitscore(208) as f64 - expected_bits).abs() < 1e-4);
     }
 
     #[cfg(feature = "gpu")]
