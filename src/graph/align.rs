@@ -480,7 +480,7 @@ pub(crate) fn refine_and_rescue_csr_with_progress(
         None
     };
 
-    let align = |label: &str, offsets: &[usize], targets: &[u32], kernel| {
+    let run = |label: &str, offsets: &[usize], targets: &[u32], kernel| {
         #[cfg(feature = "gpu")]
         if let Some(ctx) = gpu.as_ref() {
             let prep = ui.map(|ui| ui.progress(2, "Build graph", "preparing pairs...", None));
@@ -513,6 +513,47 @@ pub(crate) fn refine_and_rescue_csr_with_progress(
         edges
     };
 
+    let n = proteomes.num_proteins();
+    let mut ids = HashMap::new();
+    let mut first = Vec::with_capacity(n);
+    let mut last = vec![0; n];
+    for u in 0..n as u32 {
+        let a = *ids.entry(proteomes.seq(u)).or_insert(u);
+        first.push(a);
+        last[a as usize] = u;
+    }
+    let dedup = n - ids.len() >= n.div_ceil(20);
+    drop(ids);
+
+    // Keep direction and distinct IDs, even for identical sequences: first(u) <= u < v <= last(v).
+    let key = |(u, v): (u32, u32)| (first[u as usize], last[first[v as usize] as usize]);
+    let align = |label: &str, offsets: &[usize], targets: &[u32], kernel| {
+        if !dedup {
+            return run(label, offsets, targets, kernel);
+        }
+        let pairs = || {
+            offsets
+                .windows(2)
+                .enumerate()
+                .flat_map(|(u, w)| targets[w[0]..w[1]].iter().map(move |&v| (u as u32, v)))
+        };
+        let mut jobs: Vec<_> = pairs().map(key).collect();
+        jobs.par_sort_unstable();
+        jobs.dedup();
+        let (rows, cols) = pairs_to_csr(n, &jobs);
+        drop(jobs);
+        let hits = run(label, &rows, &cols, kernel);
+        // Restore only pairs actually requested in this round, including sparse rescue requests.
+        pairs()
+            .filter_map(|(u, v)| {
+                let i = hits
+                    .binary_search_by_key(&key((u, v)), |e| (e.u, e.v))
+                    .ok()?;
+                Some(AlignedEdge { u, v, ..hits[i] })
+            })
+            .collect()
+    };
+
     let mut edges = align(
         "SW align",
         &candidates.offsets,
@@ -523,7 +564,6 @@ pub(crate) fn refine_and_rescue_csr_with_progress(
         return edges;
     }
 
-    let n = proteomes.num_proteins();
     let rescue_prep = ui.map(|ui| ui.progress(2, "Build graph", "finding rescue pairs...", None));
     let pairs = rescue_pairs(n, &edges, &candidates, params);
     drop(candidates);
