@@ -82,15 +82,17 @@ pub(crate) fn solve(
         delta: cli.delta,
         lambda: cli.lambda,
         strict_pairwise: cli.strict_pairwise,
-        ..WitnessParams::default()
+        alpha: cli.alpha,
+        root_floor: cli.root_floor,
+        shallow_scale: cli.shallow_scale,
     };
     let path = PathParams {
         tau: cli.tau,
-        ..PathParams::default()
+        max_sweeps: cli.max_sweeps,
     };
     let merge = MergeParams {
         min_ratio: cli.min_ratio,
-        ..MergeParams::default()
+        depth_pow: cli.depth_pow,
     };
 
     let solutions = graph

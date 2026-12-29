@@ -136,7 +136,9 @@ fn build_graph(cli: &Cli, ui: &Ui, proteomes: &mut ProteomeSet) -> Result<(Graph
     let spinner = ui.progress(2, "Build graph", "normalizing weights...", None);
     let params = NormParams {
         is_kmer_only: cli.no_refine && cli.edges.is_none(),
-        ..NormParams::default()
+        max_pair_evalue: cli.max_pair_evalue,
+        min_max_cov: cli.min_coverage,
+        min_norm_weight: cli.min_norm_weight,
     };
     let medians = if params.is_kmer_only {
         Vec::new()
@@ -194,7 +196,7 @@ fn similarity_edges(
     let seeds = KmerParams {
         mode: cli.effective_seed_mode(),
         min_jaccard: cli.effective_min_jaccard(),
-        ..KmerParams::default()
+        max_postings: cli.max_postings as usize,
     };
     let spinner = ui.progress(2, "Build graph", "indexing seeds...", None);
     let (edges, count, method) = if cli.no_refine {
@@ -210,7 +212,10 @@ fn similarity_edges(
         spinner.finish_and_clear();
         let count = candidates.len();
         let params = AlignParams {
+            max_pair_evalue: cli.max_pair_evalue,
+            min_max_cov: cli.min_coverage,
             rescue_max: cli.effective_rescue_max(),
+            two_hop_top_k: cli.two_hop_top_k as usize,
             #[cfg(feature = "gpu")]
             use_gpu: cli.gpu,
             ..AlignParams::default()

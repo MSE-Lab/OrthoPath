@@ -4,7 +4,12 @@ use clap::builder::Styles;
 use clap::builder::styling::{Ansi256Color, AnsiColor, Effects, Style};
 use clap::{Parser, ValueEnum};
 
-use crate::graph::kmer::SeedMode;
+use crate::algo::{paths::PathParams, reassemble::MergeParams, witness::WitnessParams};
+use crate::graph::{
+    align::AlignParams,
+    kmer::{KmerParams, SeedMode},
+    normalize::NormParams,
+};
 
 fn cli_styles() -> Styles {
     let cyan = Style::new().fg_color(Some(Ansi256Color(31).into()));
@@ -30,14 +35,32 @@ Examples:
   orthopath -i proteomes/ -o results/ --save-edges --write-fasta
   orthopath -i proteomes/ --edges results/edges.bin -o rerun/";
 
+fn nonnegative(s: &str) -> Result<f32, String> {
+    s.parse::<f32>()
+        .ok()
+        .filter(|x| x.is_finite() && *x >= 0.0)
+        .ok_or_else(|| "expected a nonnegative finite number".into())
+}
+
+fn fraction(s: &str) -> Result<f32, String> {
+    s.parse::<f32>()
+        .ok()
+        .filter(|x| (0.0..=1.0).contains(x))
+        .ok_or_else(|| "expected a fraction in [0, 1]".into())
+}
+
+fn positive<T: std::str::FromStr + Copy + Into<f64>>(s: &str) -> Result<T, String> {
+    s.parse::<T>()
+        .ok()
+        .filter(|&x| x.into().is_finite() && x.into() > 0.0)
+        .ok_or_else(|| "expected a positive finite number".into())
+}
+
 fn parse_min_jaccard(s: &str) -> Result<f32, String> {
-    let val: f32 = s
-        .parse()
-        .map_err(|_| format!("invalid Jaccard threshold '{s}': expected a float in (0, 1]"))?;
-    if !val.is_finite() || val <= 0.0 || val > 1.0 {
-        return Err(format!("Jaccard threshold must be in (0, 1], got {val}"));
-    }
-    Ok(val)
+    fraction(s)
+        .ok()
+        .filter(|&x| x > 0.0)
+        .ok_or_else(|| "Jaccard threshold must be in (0, 1]".into())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -131,6 +154,38 @@ pub struct Cli {
     )]
     pub min_jaccard: Option<f32>,
 
+    /// Maximum number of proteins containing a seed before it is masked (at least 2)
+    #[arg(long, default_value_t = KmerParams::default().max_postings as u32, value_parser = clap::value_parser!(u32).range(2..), conflicts_with = "edges")]
+    #[arg(hide_short_help = true, help_heading = "Advanced", value_name = "N")]
+    pub max_postings: u32,
+
+    /// Maximum intrinsic pairwise E-value for SW and imported hits (positive)
+    #[arg(long, default_value_t = AlignParams::default().max_pair_evalue, value_parser = positive::<f64>, conflicts_with = "no_refine")]
+    #[arg(
+        hide_short_help = true,
+        help_heading = "Advanced",
+        value_name = "FLOAT"
+    )]
+    pub max_pair_evalue: f64,
+
+    /// Minimum coverage on at least one protein in the pair [0, 1]
+    #[arg(long, alias = "min-max-cov", default_value_t = AlignParams::default().min_max_cov, value_parser = fraction, conflicts_with = "no_refine")]
+    #[arg(
+        hide_short_help = true,
+        help_heading = "Advanced",
+        value_name = "FLOAT"
+    )]
+    pub min_coverage: f32,
+
+    /// Minimum normalized edge weight after rescue (zero disables the cutoff)
+    #[arg(long, default_value_t = NormParams::default().min_norm_weight, value_parser = nonnegative)]
+    #[arg(
+        hide_short_help = true,
+        help_heading = "Advanced",
+        value_name = "FLOAT"
+    )]
+    pub min_norm_weight: f32,
+
     /// Disable built-in Smith-Waterman refinement and use pure k-mer Jaccard weights
     #[arg(long, hide_short_help = true, help_heading = "Advanced")]
     pub no_refine: bool,
@@ -145,6 +200,11 @@ pub struct Cli {
     #[arg(hide_short_help = true, help_heading = "Advanced")]
     pub rescue_max: usize,
 
+    /// Strongest neighbors per hub in large-component two-hop rescue (at least 2)
+    #[arg(long, default_value_t = AlignParams::default().two_hop_top_k as u32, value_parser = clap::value_parser!(u32).range(2..), conflicts_with_all = ["edges","fast","no_refine"])]
+    #[arg(hide_short_help = true, help_heading = "Advanced", value_name = "N")]
+    pub two_hop_top_k: u32,
+
     /// Four-point witness relative margin tolerance (delta)
     #[arg(long, default_value_t = 0.08, value_name = "FLOAT")]
     #[arg(hide_short_help = true, help_heading = "Advanced")]
@@ -155,15 +215,56 @@ pub struct Cli {
     #[arg(hide_short_help = true, help_heading = "Advanced")]
     pub lambda: f32,
 
+    /// Single-copy outgroup symmetry and reverse-dominance threshold [0, 1]
+    #[arg(long, default_value_t = WitnessParams::default().alpha, value_parser = fraction, conflicts_with = "strict_pairwise")]
+    #[arg(
+        hide_short_help = true,
+        help_heading = "Advanced",
+        value_name = "FLOAT"
+    )]
+    pub alpha: f32,
+
+    /// Relative depth for shallow witnesses and peer outgroups [0, 1]
+    #[arg(long, default_value_t = WitnessParams::default().root_floor, value_parser = fraction, conflicts_with = "strict_pairwise")]
+    #[arg(
+        hide_short_help = true,
+        help_heading = "Advanced",
+        value_name = "FLOAT"
+    )]
+    pub root_floor: f32,
+
+    /// Multiplier on lambda for shallow witnesses [0, 1]
+    #[arg(long, default_value_t = WitnessParams::default().shallow_scale, value_parser = fraction, conflicts_with = "strict_pairwise")]
+    #[arg(
+        hide_short_help = true,
+        help_heading = "Advanced",
+        value_name = "FLOAT"
+    )]
+    pub shallow_scale: f32,
+
     /// Stage 2 path edge net-reward threshold (tau)
     #[arg(long, default_value_t = 0.25, value_name = "FLOAT")]
     #[arg(hide_short_help = true, help_heading = "Advanced")]
     pub tau: f32,
 
+    /// Maximum path refinement sweeps (0 skips refinement)
+    #[arg(long, default_value_t = PathParams::default().max_sweeps, value_name = "N")]
+    #[arg(hide_short_help = true, help_heading = "Advanced")]
+    pub max_sweeps: usize,
+
     /// Stage 3 base relative cohesion merge threshold (theta_0)
     #[arg(long, default_value_t = 0.14, value_name = "FLOAT")]
     #[arg(hide_short_help = true, help_heading = "Advanced")]
     pub min_ratio: f32,
+
+    /// Positive depth exponent for orthogroup merging
+    #[arg(long, default_value_t = MergeParams::default().depth_pow, value_parser = positive::<f32>, conflicts_with = "strict_pairwise")]
+    #[arg(
+        hide_short_help = true,
+        help_heading = "Advanced",
+        value_name = "FLOAT"
+    )]
+    pub depth_pow: f32,
 
     /// Suppress progress, warnings and summary
     #[arg(short, long)]

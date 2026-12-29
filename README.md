@@ -118,6 +118,33 @@ orthopath -i proteomes/ -o results/ --write-fasta --emit-pairs
 
 Run `orthopath -h` for the short option list or `orthopath --help` for all flags.
 
+### Advanced thresholds
+
+The defaults match the standard pipeline. Use the same FASTA files in the same order when reusing a binary edge cache.
+
+| Option | Default | Effect |
+|---|---:|---|
+| `--max-postings` | 2000 | Mask seeds found in more than this many proteins (at least 2). |
+| `--max-pair-evalue` | 1e-8 | Positive intrinsic pairwise E-value cutoff for SW and imported hits. |
+| `--min-coverage` | 0.35 | Require this fraction of at least one protein to be aligned (0–1). |
+| `--two-hop-top-k` | 40 | Neighbors per hub in two-hop rescue (at least 2). |
+| `--min-norm-weight` | 0.15 | Minimum normalized edge weight after rescue (0 disables the cutoff). |
+| `--alpha` | 0.70 | Symmetry and reverse-dominance threshold for single-copy outgroups (0–1). |
+| `--root-floor` | 0.75 | Relative depth for shallow witnesses and peer outgroups (0–1). |
+| `--shallow-scale` | 0.15 | Multiplier on the decay rate for shallow witnesses (0–1). |
+| `--max-sweeps` | 15 | Maximum path refinement sweeps (0 skips refinement). |
+| `--depth-pow` | 4 | Positive exponent for the depth-dependent merge threshold. |
+
+```bash
+# Rebuild from FASTA when changing candidate generation, SW filters or rescue
+orthopath -i proteomes/ -o run1/ --max-postings 4000 --two-hop-top-k 20 --save-edges
+
+# Keep the graph input fixed when testing downstream settings
+orthopath -i proteomes/ -o run2/ --edges run1/edges.bin --min-norm-weight 0.20 --depth-pow 6
+```
+
+With `--edges`, E-value and coverage filters can only remove existing hits. A full run also applies them before rescue, so changing either cutoff requires a fresh run for an end-to-end comparison. BLAST6 and cached DIAMOND TSV input retain their separate file E-value filter of 1e-3. The `--strict-pairwise` mode bypasses outgroup protection and group merging.
+
 ## Output files
 
 By default, OrthoPath writes three tab-separated files to `-o <DIR>`:

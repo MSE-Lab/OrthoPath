@@ -258,7 +258,7 @@ flowchart TD
 > **设计说明**：上述条件 3 在消去同物种对分母 $M_{AC}, M_{BC}$ 后即蕴含四点对角乘积不等式 $s_{uc_1} s_{vc_2} > f^2 s_{uc_2} s_{vc_1}$。原实现中的第 4 条 Buneman 原始分乘积条件（$s_{uc_1} s_{vc_2} > f^2 s_{uv} s_{c_1 c_2}$）经 11 数据集留一消融证实在条件 1–3 之上冗余且略微损伤精度（移除后 Open\_Orthobench / YGOB / COG16 全线略升，QfO 78 持平且 TreeFam-A 精确率略升），并可省去每候选物种 3 次二分查找，已移除。
 
 #### (2) 单拷贝外群收敛保护（`collect_single_copy_outgroups`, `witness.rs`）
-在默认模式（非 `--strict-pairwise`）下，取固定阈值 $\alpha = 0.70$（`WitnessParams::alpha`；原 `--witness balanced` / `0.50` 在全蛋白组基准上严格弱于 `0.70`，已移除）。遍历分量内每个物种 $O \notin \{A, B\}$，若满足：
+在默认模式（非 `--strict-pairwise`）下，取 `--alpha` 指定的阈值，默认 $\alpha = 0.70$（`WitnessParams::alpha`；原 `--witness balanced` / `0.50` 在全蛋白组基准上严格弱于 `0.70`，已移除）。遍历分量内每个物种 $O \notin \{A, B\}$，若满足：
 1. **单拷贝收敛**：$u$ 与 $v$ 在 $O$ 中的最优命中为**同一蛋白** $o$。
 2. **双侧对称性**：$\min(w_{uo}, w_{vo}) \ge \alpha \max(w_{uo}, w_{vo})$（防止远缘旁系单侧搭车）。
 3. **外群反向主导**：$w_{uo} \ge \alpha \cdot \text{best\_w}[o, A]$ 且 $w_{vo} \ge \alpha \cdot \text{best\_w}[o, B]$（确保 $o$ 在 $A, B$ 中未更偏好其他拷贝）。
@@ -334,7 +334,7 @@ $$\mathcal{J}(\mathcal{P}) = \sum_{P \in \mathcal{P}} \sum_{\substack{\{u, v\} \
 
 $$\text{score}(v, P) = \left(\max_{u \in P} \tilde{w}_{vu}\right) \cdot \sqrt{\frac{|\{u \in P : \tilde{w}_{vu} > 0\}|}{|P|}}$$
 
-选取最高分路径（并列取最小路径索引），若 $\text{score} \ge \text{leftover\_thr} = 0.20$ 则暂存待挂载。**所有单点均基于原始路径并行语义完成打分后再一次性批量提交**，保证结果严格与输入蛋白顺序无关，且杜绝单点级联成链。
+选取最高分路径（并列取最小路径索引），若 $\text{score} \ge \theta_0 = 0.14$ 则暂存待挂载。**所有单点均基于原始路径并行语义完成打分后再一次性批量提交**，保证结果严格与输入蛋白顺序无关，且杜绝单点级联成链。
 
 ### 6.2 冻结内部内聚度与对数距离合并预算（`reassemble.rs:83-110, 202-343`）
 
@@ -392,29 +392,30 @@ $$\text{score}(v, P) = \left(\max_{u \in P} \tilde{w}_{vu}\right) \cdot \sqrt{\f
 
 ### 7.2 CLI 参数与内部固定常量
 
+修改种子、比对或救援参数时，应从 FASTA 重建图。`--edges` 只对已有边再次应用成对 E 值和覆盖率过滤，无法恢复缺失的比对或重新执行救援。`--min-norm-weight` 在救援后使用，决定求解阶段的连通分量。
+
 | 参数 / 常量 | 默认值 | 定义位置 | 作用 |
 |---|---:|---|---|
-| `alpha`（内部） | `0.70` | `witness.rs` (`WitnessParams::alpha`) | 单拷贝外群对称与反向主导容忍度 |
-| `--delta` ($\delta$) | `0.08` | `cli.rs:141` | 四点见证相对容差（$f = 1 + \delta = 1.08$） |
-| `--lambda` ($\lambda$) | `3.0` | `cli.rs:146` | 有效见证支系指数衰减率 |
-| `--tau` ($\tau$) | `0.25` | `cli.rs:151` | Stage 2 路径边净收益阈值 |
-| `--min-ratio` ($\theta_0$) | `0.14` | `cli.rs:156` | Stage 3 零重叠基准相对内聚阈值 |
+| `--alpha` | `0.70` | `witness.rs` (`WitnessParams::alpha`) | 单拷贝外群对称与反向主导容忍度 |
+| `--delta` ($\delta$) | `0.08` | `cli.rs` | 四点见证相对容差（$f = 1 + \delta = 1.08$） |
+| `--lambda` ($\lambda$) | `3.0` | `cli.rs` | 有效见证支系指数衰减率 |
+| `--tau` ($\tau$) | `0.25` | `cli.rs` | Stage 2 路径边净收益阈值 |
+| `--min-ratio` ($\theta_0$) | `0.14` | `cli.rs` | Stage 3 单点挂载与簇合并的基准阈值 |
 | `--min-jaccard` | 依模式（默认 `0.012`） | `cli.rs` | 自定义种子 Jaccard 候选阈值（区间 `(0, 1]`，覆盖预设默认值；与 `--edges` / `--sensitive` 互斥） |
-| `--rescue-max` | `300` | `cli.rs:131` | 全对挽救最大分量大小 |
-| `max_postings` | `2000` | `kmer.rs:45` | 倒排索引全局高频种子裁剪上限 |
+| `--rescue-max` | `300` | `cli.rs` | 全对挽救最大分量大小 |
+| `--max-postings` | `2000` | `kmer.rs:45` | 倒排索引全局高频种子裁剪上限 |
 | `MAX_BLOCK_POSTINGS` | `25,000,000` | `kmer.rs:10` | 单块倒排表上限（~100 MiB） |
 | `gap_open` / `gap_extend` | `12` / `1` | `align.rs:146-148` | BLOSUM62 仿射空位罚分（Parasail/GPU 约定 `12 + (L-1)*1`，严格等价 NCBI BLAST 默认 `11/1`） |
-| `max_pair_evalue` | `1e-8` | `align.rs:148`, `normalize.rs:54` | 配对内禀 Karlin-Altschul E-value 阈值 |
-| `min_max_cov` | `0.35` | `align.rs:149`, `normalize.rs:55` | 双端较大覆盖度下限 |
-| `two_hop_top_k` | `40` | `align.rs:151` | 巨型分量二跳挽救每节点邻居上限 |
+| `--max-pair-evalue` | `1e-8` | `align.rs:148`, `normalize.rs:54` | 配对内禀 Karlin-Altschul E-value 阈值 |
+| `--min-coverage` | `0.35` | `align.rs:149`, `normalize.rs:55` | 双端较大覆盖度下限 |
+| `--two-hop-top-k` | `40` | `align.rs:151` | 巨型分量二跳挽救每节点邻居上限 |
 | `MAX_GPU_LEN` | `8192` | `gpu_sw.rs:12` | GPU 处理的最大单序列长度 |
-| `min_norm_weight` | `0.15` | `normalize.rs:56` | 归一化边权入图下限 |
-| `root_floor` | `0.75` | `witness.rs:29` | 软根深下界与对等外群截断比例 |
-| `shallow_scale` | `0.15` | `witness.rs:30` | 浅层见证 $\lambda$ 衰减系数 |
-| `max_sweeps` | `15` | `paths.rs:24` | Stage 2 坐标上升精炼最大轮数 |
+| `--min-norm-weight` | `0.15` | `normalize.rs:56` | 归一化边权入图下限 |
+| `--root-floor` | `0.75` | `witness.rs:29` | 软根深下界与对等外群截断比例 |
+| `--shallow-scale` | `0.15` | `witness.rs:30` | 浅层见证 $\lambda$ 衰减系数 |
+| `--max-sweeps` | `15` | `paths.rs:24` | Stage 2 坐标上升精炼最大轮数 |
 | `WEIGHT_SCALE` | `1_000_000.0` | `paths.rs:11` | 二分匹配收益定点缩放因子 |
-| `leftover_thr` | `0.20` | `reassemble.rs:23` | Stage 3a 残余单点挂载阈值 |
-| `depth_pow` ($p$) | `4.0` | `reassemble.rs:24` | Stage 3b 复制深度指数 |
+| `--depth-pow` ($p$) | `4.0` | `reassemble.rs:24` | Stage 3b 复制深度指数 |
 | 外部 TSV `evalue_max` | `1e-3` | `lib.rs:186, 188` | 外部 BLAST6/DIAMOND 导入初筛阈值 |
 
 ---
@@ -458,14 +459,14 @@ $$\text{score}(v, P) = \left(\max_{u \in P} \tilde{w}_{vu}\right) \cdot \sqrt{\f
 ### 9.1 五大核心设计亮点
 
 1. **全链路尺度与采样不变性**：从配对内禀 E-value（$L_u L_v$）、自比对锚定 $S_A$、最近邻 RBH 中位数归一化，到 Leinster-Cobbold 有效支系数 $N_{\text{eff}}$，每一步都显式消除了库大小与近缘物种冗余采样的耦合，整体逻辑自洽。
-2. **参数极简且具物理意义**：核心推理阶段（Stage 1c + 2 + 3）仅 4 个暴露 CLI 参数（$\delta, \lambda, \tau, \theta_0$，另含内部固定 $\alpha = 0.70$），每个都有清晰的概率/度量解释（如 $\ln(1+\delta)$ 为对角优势下界，$-\ln\theta_0$ 为对数距离合并预算）。
+2. **参数可复核**：运行 `orthopath --help` 查看高级选项。固定输入与边文件后，可单独评估归一化、见证、路径精修和重组参数。
 3. **“先拆主干、再按深度重组”的双层一致性**：既避开了扁平 MCL 对单参数的脆弱性，又天然产出了无旁系污染的 1:1 路径（适合直接建树）与包含完整 WGD ohnolog 的根级 OG。
 4. **工程细节与算法紧密咬合**：双位图 Rank 压缩、目标分块保等价、无回溯两遍 SW + 前向覆盖度剪枝、零虚拟列稀疏匹配、以及分阶段主动释放 `seq_buf`/`AlignedEdge`，使百万蛋白级数据也能在极低内存下运行。
 5. **通用且轻量的异构 GPU 设计**：对外仅暴露一个 `--gpu` 开关，Linux 自动用动态 CUDA 绕开无头容器缺失 Vulkan 的痛点，其余平台用 `wgpu` 覆盖 Metal/AMD/Intel/NVIDIA；共用同一双向工作窃取调度器。
 
 ### 9.2 理论边界与潜在局限
 
-1. **固定 `max_postings = 2000` 在超大规模（$S \ge 1000$）下的退化**：`kmer.rs:45` 将高频裁剪写死为 2000，且 `kcounts[u]` 计入的是裁剪前的全部唯一种子，因此 `J(u, v)` 是精确 Jaccard 的保守下界。在 10–100 物种下能有效屏蔽泛在结构域；若扩展至数千物种，单个保守单拷贝基因的每个种子都会出现在 $> 2000$ 条蛋白中被屏蔽，届时应将 `max_postings` 改为随 $S$ 自适应缩放（如 $\max(2000, c \cdot S)$）。
+1. **高频种子屏蔽**：`--max-postings` 默认 2000，统计含有该种子的原始蛋白条数。`kcounts[u]` 仍包含裁剪前的不同种子。所有共享词都被屏蔽的蛋白无法进入首轮候选或分量内救援。放宽上限可能大幅增加计算量。
 2. **未观测物种对的距离与边权回退不对称**（`normalize.rs:269-295, 313`）：当 $M_{AB} = 0$ 时，$d(A, B)$ 通过 Floyd-Warshall 度量闭包赋以较大距离，但边权归一化分母却回退为 `global_med`（全局中位数，通常远高于极远缘物种对的真实预期 $M_{AB}$），会轻微压低极远缘物种间仅存的少数超保守直系同源边。
 3. **共直系同源导出不展开 off-path many-to-many 对**（`reassemble.rs:453-470`）：`pairs_with_best` 仅在 $p$ 位于某路径 $P$ 上时将 $p$ 的同物种拷贝 $u$ 与 $P$ 中成员 $v$ 配对；若物种 $A$ 的 $u_1$ 与物种 $B$ 的 $u_2$ 均为挂在主干路径外的残余单点，二者不会通过共直系同源规则彼此配对（除非它们互为 RBH 或各自构成第二条平行路径）。这有利于保持高精度，但在极端高频独立复制家族中可能略微牺牲 many-to-many 召回率。
 4. **Stage 1c 稠密 `best_w/best_node` 表在巨型分量上的内存**：`witness.rs:337-338` 为每分量分配 `8 * n * s` 字节（`best_w` 与 `best_node` 各 `4 * n * s`）。在当前 $S \le 100$ 场景下极快且小巧（如 $n = 10{,}000, s = 100$ 仅 8 MB）；若未来面对 $n = 10^5, s = 10^3$ 的单一巨型超家族，单分量即需 ~800 MB，需切换为稀疏表。

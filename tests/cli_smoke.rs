@@ -10,7 +10,14 @@ fn short_help_fits_one_screen_and_long_help_keeps_advanced_options() {
     let short = cli.render_help().to_string();
     assert!(short.lines().count() <= 24 && short.contains("--edges"));
     let long = cli.render_long_help().to_string();
-    for flag in ["--tau", "--write-fasta", "--color"] {
+    for flag in [
+        "--tau",
+        "--write-fasta",
+        "--color",
+        "--max-postings",
+        "--shallow-scale",
+        "--depth-pow",
+    ] {
         assert!(!short.contains(flag) && long.contains(flag));
     }
 }
@@ -443,5 +450,107 @@ fn external_edges_keep_best_hit_and_orient_blast_coverage() {
         let edge = edges[0];
         assert_eq!((edge.u, edge.v, edge.score, edge.aln_len), (0, 1, 72.0, 10));
         assert_eq!((edge.cov_u, edge.cov_v), coverage);
+    }
+}
+
+#[test]
+fn advanced_thresholds_validate_ranges_and_modes() {
+    use clap::Parser;
+    use orthopath::cli::Cli;
+    let parse = |flags: &[&str]| {
+        Cli::try_parse_from(
+            ["orthopath", "-i", "input", "-o", "out"]
+                .into_iter()
+                .chain(flags.iter().copied()),
+        )
+    };
+    for args in [
+        &["--max-postings", "1"][..],
+        &["--two-hop-top-k", "1"],
+        &["--max-pair-evalue", "0"],
+        &["--max-pair-evalue", "NaN"],
+        &["--min-coverage", "1.1"],
+        &["--min-norm-weight", "inf"],
+        &["--alpha", "NaN"],
+        &["--root-floor", "1.1"],
+        &["--shallow-scale", "-1"],
+        &["--depth-pow", "0"],
+        &["--max-sweeps", "-1"],
+        &["--edges", "cache", "--max-postings", "1000"],
+        &["--no-refine", "--min-coverage", "0.5"],
+        &["--fast", "--two-hop-top-k", "20"],
+        &["--strict-pairwise", "--root-floor", "0.6"],
+    ] {
+        assert!(parse(args).is_err(), "{args:?}");
+    }
+    let c = parse(&[
+        "--max-sweeps",
+        "0",
+        "--min-norm-weight",
+        "1.2",
+        "--two-hop-top-k",
+        "20",
+        "--alpha",
+        "1",
+        "--root-floor",
+        "0",
+        "--shallow-scale",
+        "0",
+        "--depth-pow",
+        "2",
+    ])
+    .unwrap();
+    assert_eq!((c.max_sweeps, c.two_hop_top_k, c.depth_pow), (0, 20, 2.0));
+}
+
+#[test]
+fn advanced_filters_apply_before_and_after_saving_edges() {
+    let dir = tempdir().unwrap();
+    let fa = dir.path().join("in.faa");
+    let core = "MKTAYIAKQRQISFVKSHFSRQLEERLGLIEVQAPILSRVGDGTQDNLSGAEKAVQVKVKALP";
+    fs::write(
+        &fa,
+        format!(">A|a\n{core}AAAAAAAAAAAA\n>B|b\n{core}DDDDDDDDDDDD\n>C|c\n{core}WWWWWWWWWWWW\n"),
+    )
+    .unwrap();
+    let run = |name: &str, flags: &[&str]| {
+        let out = dir.path().join(name);
+        let result = Command::new(env!("CARGO_BIN_EXE_orthopath"))
+            .arg("-i")
+            .arg(&fa)
+            .arg("-o")
+            .arg(&out)
+            .args(["--json", "--save-edges", "-t", "1"])
+            .args(flags)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let stats: serde_json::Value =
+            serde_json::from_slice(&fs::read(out.join("run_stats.json")).unwrap()).unwrap();
+        (
+            stats["num_aligned_edges"].as_u64().unwrap(),
+            stats["num_components"].as_u64().unwrap(),
+        )
+    };
+    assert_eq!(run("base", &[]), (3, 1));
+    assert_eq!(run("masked", &["--max-postings", "2"]), (0, 0));
+    assert_eq!(run("weight", &["--min-norm-weight", "2"]), (3, 0));
+    let cache = dir.path().join("base/edges.bin");
+    for (label, key, value) in [
+        ("cov", "--min-coverage", "1"),
+        ("eval", "--max-pair-evalue", "1e-100"),
+    ] {
+        assert_eq!(run(label, &[key, value]), (0, 0));
+        assert_eq!(
+            run(
+                &format!("{label}_cached"),
+                &["--edges", cache.to_str().unwrap(), key, value]
+            ),
+            (3, 0)
+        );
     }
 }
